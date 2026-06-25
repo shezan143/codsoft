@@ -9,7 +9,7 @@ let phase = "idle";
 let phaseTimer = 0;
 
 function init() {
-  ball = { x: 400, y: 420, vx: 0, vy: 0, active: false, landed: false, throwingTo: null };
+  ball = { x: 400, y: 420, vx: 0, vy: 0, active: false, landed: false, throwingTo: null, bounced: false };
   particles = [];
   score = 0;
   swingCount = 0;
@@ -77,6 +77,7 @@ function swing(type) {
   ball.landed = false;
   ball.active = true;
   ball.throwingTo = "batter";
+  ball.bounced = false;  // reset bounce flag
   fielders[1].state = "throwing";
 
   let dx = 400 - ball.x;
@@ -112,6 +113,9 @@ const LAND = {
   3: { x: 625, y: 240 },
 };
 
+// Swing 1 bounce point: on the pitch, closer to batter side
+const BOUNCE_PT = { x: 320, y: 390 };
+
 function update() {
   time += 0.05;
   phaseTimer += 0.05;
@@ -126,37 +130,57 @@ function update() {
 
       let land = LAND[currentSwingType];
 
-      // Compute velocity so the ball arcs from batter (400,420) to land position
-      // We use a fixed flight time of 55 frames (~0.9 s at 60 fps)
-      // vy0 chosen so ball peaks midway; vx0 = Δx / frames
-      let frames = 55;
-      let gravity = 0.18;
-      let dx = land.x - 400;
-      let dy = land.y - 420;
-      // vy0: solve  dy = vy0*t + 0.5*g*t²  →  vy0 = (dy - 0.5*g*frames²) / frames
-      let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
-      let vx0 = dx / frames;
-
-      ball.vx = vx0;
-      ball.vy = vy0;
-      ball.landed = false;
-
-      // Tell fielders to start chasing toward where the ball will land
       if (currentSwingType === 1) {
+        // ── SWING 1: Arc to bounce point first ──────────────────────────────
+        // Fly from batter (400,420) to bounce point (287,370)
+        let frames = 28;
+        let gravity = 0.18;
+        let dx = BOUNCE_PT.x - 400;
+        let dy = BOUNCE_PT.y - 420;
+        let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
+        let vx0 = dx / frames;
+        ball.vx = vx0;
+        ball.vy = vy0;
+        ball.bounced = false;
+        ball.landed = false;
+
+        // Yellow starts chasing toward final land position right away
         fielders[0].state = "chasing";
         fielders[0].targetX = land.x;
         fielders[0].targetY = land.y;
-      }
-      if (currentSwingType === 2) {
-        // Both Yellow & Blue chase; Yellow target is the ball, Blue slightly farther
+
+      } else if (currentSwingType === 2) {
+        // ── SWING 2: Normal arc, fielders chase IMMEDIATELY while ball is in air ──
+        let frames = 55;
+        let gravity = 0.18;
+        let dx = land.x - 400;
+        let dy = land.y - 420;
+        let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
+        let vx0 = dx / frames;
+        ball.vx = vx0;
+        ball.vy = vy0;
+        ball.landed = false;
+
+        // Both Yellow & Blue start chasing immediately (ball still in air)
         fielders[0].state = "chasing";
         fielders[0].targetX = land.x;
         fielders[0].targetY = land.y;
         fielders[1].state = "chasing";
-        fielders[1].targetX = land.x + 20;   // Blue approaches from behind
+        fielders[1].targetX = land.x + 20;
         fielders[1].targetY = land.y + 10;
-      }
-      if (currentSwingType === 3) {
+
+      } else {
+        // ── SWING 3: Normal arc ──────────────────────────────────────────────
+        let frames = 55;
+        let gravity = 0.18;
+        let dx = land.x - 400;
+        let dy = land.y - 420;
+        let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
+        let vx0 = dx / frames;
+        ball.vx = vx0;
+        ball.vy = vy0;
+        ball.landed = false;
+
         fielders[2].state = "chasing";
         fielders[2].targetX = land.x;
         fielders[2].targetY = land.y;
@@ -172,16 +196,50 @@ function update() {
 
     let land = LAND[currentSwingType];
 
-    // Check if ball has reached (or passed) its target landing spot
-    let nearLand = distanceBetween(ball.x, ball.y, land.x, land.y) < 14;
-    let pastPeak  = ball.vy > 0 && ball.y >= land.y - 5;   // descending & close to land height
+    // ── SWING 1: Handle bounce ───────────────────────────────────────────────
+    if (currentSwingType === 1 && !ball.bounced) {
+      let nearBounce = distanceBetween(ball.x, ball.y, BOUNCE_PT.x, BOUNCE_PT.y) < 14;
+      let descending = ball.vy > 0;
+      if (nearBounce && descending) {
+        ball.x = BOUNCE_PT.x;
+        ball.y = BOUNCE_PT.y;
+        ball.bounced = true;
+        spawnParticles(ball.x, ball.y, "#ffffff", 10);
+        // Recalculate velocity: fresh arc from bounce point to Yellow catch spot
+        let frames = 35;
+        let gravity = 0.18;
+        let bdx = land.x - ball.x;
+        let bdy = land.y - ball.y;
+        ball.vx = bdx / frames;
+        ball.vy = (bdy - 0.5 * gravity * frames * frames) / frames;
+      }
+    }
 
-    if (nearLand || pastPeak) {
-      ball.x = land.x;
-      ball.y = land.y;
-      ball.vy = 0; ball.vx = 0;
-      ball.landed = true;
-      phase = "chasing";
+    // After bounce (swing 1), check if ball reached Yellow's catch spot
+    if (currentSwingType === 1 && ball.bounced) {
+      let nearLand = distanceBetween(ball.x, ball.y, land.x, land.y) < 14;
+      let pastPeak  = ball.vy > 0 && ball.y >= land.y - 5;
+      if (nearLand || pastPeak) {
+        ball.x = land.x;
+        ball.y = land.y;
+        ball.vy = 0; ball.vx = 0;
+        ball.landed = true;
+        phase = "chasing";
+      }
+    }
+
+    // ── SWING 2 & 3: Normal landing check ────────────────────────────────────
+    if (currentSwingType !== 1) {
+      let nearLand = distanceBetween(ball.x, ball.y, land.x, land.y) < 14;
+      let pastPeak  = ball.vy > 0 && ball.y >= land.y - 5;
+
+      if (nearLand || pastPeak) {
+        ball.x = land.x;
+        ball.y = land.y;
+        ball.vy = 0; ball.vx = 0;
+        ball.landed = true;
+        phase = "chasing";
+      }
     }
 
     // Canvas edge guards
@@ -274,6 +332,15 @@ function update() {
     }
   }
 
+  // ── Phase: Fielders chase while ball still in air (Swing 2 early chase) ───
+  // NOTE: For swing 2, chasing starts in batter_hit phase already.
+  // We also need fielders to keep moving during batter_hit for swing 2.
+  if (phase === "batter_hit" && currentSwingType === 2) {
+    fielders.forEach(f => {
+      if (f.state === "chasing") moveTo(f, f.targetX, f.targetY, 2.5);
+    });
+  }
+
   // ── Phase: Ball returning to Blue ─────────────────────────────────────────
   if (phase === "returning_blue") {
     let blue = fielders[1];
@@ -312,15 +379,16 @@ function getSubtitle() {
   if (lastSwing === "") return "";
   if (currentSwingType === 1) {
     if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
-    if (phase === "batter_hit")     return "🏏 Batsman hits! Ball flying LEFT toward Yellow...";
+    if (phase === "batter_hit" && !ball.bounced) return "🏏 Batsman hits! Ball flying LEFT... watch for the bounce!";
+    if (phase === "batter_hit" && ball.bounced)  return "⬆️ Ball bounced! Rolling toward Yellow...";
     if (phase === "chasing" || phase === "throw_back") return "🟡 Yellow chasing... catches the ball!";
     if (phase === "returning_blue") return "🟡 Yellow throws ball back to 🔵 Blue!";
     if (phase === "idle")           return "🔵 Blue has the ball. Ready!";
   }
   if (currentSwingType === 2) {
     if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
-    if (phase === "batter_hit")     return "🏏 Batsman hits into the GAP between Yellow & Blue...";
-    if (phase === "chasing" || phase === "throw_back") return "🟡 Yellow & 🔵 Blue both chase! Yellow gets there first!";
+    if (phase === "batter_hit")     return "🏏 Batsman hits into the GAP! Yellow & Blue already chasing!";
+    if (phase === "chasing" || phase === "throw_back") return "🟡 Yellow gets there first! Blue backs off!";
     if (phase === "returning_blue") return "🟡 Yellow catches it! Throws back to 🔵 Blue!";
     if (phase === "idle")           return "🔵 Blue has the ball. Ready!";
   }
