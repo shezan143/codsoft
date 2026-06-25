@@ -4,30 +4,28 @@ canvas.width = 800;
 canvas.height = 500;
 
 let ball, fielders, particles, score, swingCount, lastSwing, time;
+let currentSwingType = 0;
+let phase = "idle";
+let phaseTimer = 0;
 
 function init() {
-  ball = {
-    x: 400, y: 420,
-    vx: 0, vy: 0,
-    active: false,
-    landed: false,
-    returning: false,
-  };
+  ball = { x: 400, y: 420, vx: 0, vy: 0, active: false, landed: false, throwingTo: null };
   particles = [];
   score = 0;
   swingCount = 0;
   lastSwing = "";
   time = 0;
+  phase = "idle";
+  phaseTimer = 0;
+  currentSwingType = 0;
+
   fielders = [
-    { x: 150, y: 220, startX: 150, startY: 220,
-      targetX: 150, targetY: 220,
-      state: "idle", color: "#FFD700", name: "LEFT", celebrating: false },
-    { x: 400, y: 130, startX: 400, startY: 130,
-      targetX: 400, targetY: 130,
-      state: "idle", color: "#00FFFF", name: "CENTER", celebrating: false },
-    { x: 650, y: 220, startX: 650, startY: 220,
-      targetX: 650, targetY: 220,
-      state: "idle", color: "#FF4444", name: "RIGHT", celebrating: false },
+    { x: 150, y: 220, startX: 150, startY: 220, targetX: 150, targetY: 220,
+      state: "idle", color: "#FFD700", name: "YELLOW", celebrating: false },
+    { x: 400, y: 130, startX: 400, startY: 130, targetX: 400, targetY: 130,
+      state: "idle", color: "#00FFFF", name: "BLUE", celebrating: false },
+    { x: 650, y: 220, startX: 650, startY: 220, targetX: 650, targetY: 220,
+      state: "idle", color: "#FF4444", name: "RED", celebrating: false },
   ];
 }
 
@@ -43,58 +41,53 @@ function spawnParticles(x, y, color, count) {
   }
 }
 
-let currentSwingType = 0;
+function resetFielders() {
+  fielders.forEach(f => {
+    f.x = f.startX; f.y = f.startY;
+    f.targetX = f.startX; f.targetY = f.startY;
+    f.state = "idle"; f.celebrating = false;
+  });
+}
+
+function moveTo(obj, tx, ty, speed) {
+  let dx = tx - obj.x;
+  let dy = ty - obj.y;
+  let dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist > speed) {
+    obj.x += (dx / dist) * speed;
+    obj.y += (dy / dist) * speed;
+    return false;
+  } else {
+    obj.x = tx; obj.y = ty;
+    return true;
+  }
+}
 
 function swing(type) {
   currentSwingType = type;
   swingCount++;
   particles = [];
+  resetFielders();
+  phase = "blue_throw";
+  phaseTimer = 0;
 
-  fielders.forEach(f => {
-    f.x = f.startX;
-    f.y = f.startY;
-    f.state = "idle";
-    f.celebrating = false;
-  });
-
-  ball.x = 400;
-  ball.y = 420;
+  // Ball starts at Blue for throw to batter
+  ball.x = fielders[1].x;
+  ball.y = fielders[1].y;
   ball.landed = false;
-  ball.returning = false;
   ball.active = true;
+  ball.throwingTo = "batter";
+  fielders[1].state = "throwing";
 
-  if (type === 1) {
-    ball.vx = -1.8;
-    ball.vy = -4.5;
-    fielders[0].state = "chasing";
-    fielders[0].targetX = 210;
-    fielders[0].targetY = 310;
-    lastSwing = "LINE DRIVE 💨";
-  }
-  if (type === 2) {
-    // Ball goes to MIDDLE of yellow and blue
-    ball.vx = 0.15;
-    ball.vy = -9;
-    // Target is between yellow (150) and blue (400) = middle = 275
-    fielders[0].state = "chasing";
-    fielders[0].targetX = 260;
-    fielders[0].targetY = 190;
-    fielders[1].state = "chasing";
-    fielders[1].targetX = 310;
-    fielders[1].targetY = 175;
-    lastSwing = "POP-UP ⬆️";
-  }
+  let dx = 400 - ball.x;
+  let dy = 420 - ball.y;
+  let dist = Math.sqrt(dx * dx + dy * dy);
+  ball.vx = (dx / dist) * 6;
+  ball.vy = (dy / dist) * 6;
 
-  
-
-  if (type === 3) {
-    ball.vx = 2.2;
-    ball.vy = -3.5;
-    fielders[2].state = "chasing";
-    fielders[2].targetX = 590;
-    fielders[2].targetY = 270;
-    lastSwing = "BUNT 🏏";
-  }
+  if (type === 1) lastSwing = "LINE DRIVE 💨";
+  if (type === 2) lastSwing = "GAP SHOT 🎯";
+  if (type === 3) lastSwing = "RIGHT SIDE 🔴";
 }
 
 document.addEventListener("keydown", (e) => {
@@ -109,145 +102,236 @@ function distanceBetween(ax, ay, bx, by) {
   return Math.sqrt((ax - bx) ** 2 + (ay - by) ** 2);
 }
 
+// ─── BALL LAND POSITIONS per swing ───────────────────────────────────────────
+// Swing 1: ball lands near Yellow (left side)  → 175, 240
+// Swing 2: ball lands BETWEEN Yellow & Blue    → 290, 175
+// Swing 3: ball lands near Red (right side)    → 625, 240
+const LAND = {
+  1: { x: 175, y: 240 },
+  2: { x: 290, y: 175 },
+  3: { x: 625, y: 240 },
+};
+
 function update() {
   time += 0.05;
+  phaseTimer += 0.05;
 
-  // Move ball
-  if (ball.active && !ball.landed && !ball.returning) {
-    ball.x += ball.vx;
+  // ── Phase: Blue throws to batter ──────────────────────────────────────────
+  if (phase === "blue_throw") {
+    let arrived = moveTo(ball, 400, 420, 6);
+    if (arrived) {
+      fielders[1].state = "idle";
+      phase = "batter_hit";
+      phaseTimer = 0;
+
+      let land = LAND[currentSwingType];
+
+      // Compute velocity so the ball arcs from batter (400,420) to land position
+      // We use a fixed flight time of 55 frames (~0.9 s at 60 fps)
+      // vy0 chosen so ball peaks midway; vx0 = Δx / frames
+      let frames = 55;
+      let gravity = 0.18;
+      let dx = land.x - 400;
+      let dy = land.y - 420;
+      // vy0: solve  dy = vy0*t + 0.5*g*t²  →  vy0 = (dy - 0.5*g*frames²) / frames
+      let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
+      let vx0 = dx / frames;
+
+      ball.vx = vx0;
+      ball.vy = vy0;
+      ball.landed = false;
+
+      // Tell fielders to start chasing toward where the ball will land
+      if (currentSwingType === 1) {
+        fielders[0].state = "chasing";
+        fielders[0].targetX = land.x;
+        fielders[0].targetY = land.y;
+      }
+      if (currentSwingType === 2) {
+        // Both Yellow & Blue chase; Yellow target is the ball, Blue slightly farther
+        fielders[0].state = "chasing";
+        fielders[0].targetX = land.x;
+        fielders[0].targetY = land.y;
+        fielders[1].state = "chasing";
+        fielders[1].targetX = land.x + 20;   // Blue approaches from behind
+        fielders[1].targetY = land.y + 10;
+      }
+      if (currentSwingType === 3) {
+        fielders[2].state = "chasing";
+        fielders[2].targetX = land.x;
+        fielders[2].targetY = land.y;
+      }
+    }
+  }
+
+  // ── Phase: Ball flying after hit ──────────────────────────────────────────
+  if (phase === "batter_hit") {
     ball.vy += 0.18;
+    ball.x += ball.vx;
     ball.y += ball.vy;
 
-    if (ball.y >= 420) {
-      ball.y = 420;
-      ball.vy = 0;
-      ball.vx = 0;
+    let land = LAND[currentSwingType];
+
+    // Check if ball has reached (or passed) its target landing spot
+    let nearLand = distanceBetween(ball.x, ball.y, land.x, land.y) < 14;
+    let pastPeak  = ball.vy > 0 && ball.y >= land.y - 5;   // descending & close to land height
+
+    if (nearLand || pastPeak) {
+      ball.x = land.x;
+      ball.y = land.y;
+      ball.vy = 0; ball.vx = 0;
       ball.landed = true;
+      phase = "chasing";
     }
 
-    if (ball.x < 20) { ball.x = 20; ball.vx = 0; }
+    // Canvas edge guards
+    if (ball.x < 20)  { ball.x = 20;  ball.vx = 0; }
     if (ball.x > 780) { ball.x = 780; ball.vx = 0; }
+    if (ball.y < 10)  { ball.y = 10;  ball.vy = 0; }
   }
 
-  // Ball returning to batter after throw
-  if (ball.returning) {
-    let dx = 400 - ball.x;
-    let dy = 420 - ball.y;
-    let dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < 15) {
-      ball.returning = false;
-      ball.active = false;
-    } else {
-      ball.x += (dx / dist) * 5;
-      ball.y += (dy / dist) * 5;
+  // ── Phase: Fielders chase ─────────────────────────────────────────────────
+  if (phase === "chasing") {
+    fielders.forEach(f => {
+      if (f.state === "chasing")      moveTo(f, f.targetX, f.targetY, 2.5);
+      if (f.state === "backing off") {
+        let done = moveTo(f, f.targetX, f.targetY, 1.5);
+        if (done) f.state = "idle";
+      }
+    });
+
+    // SHOT 1: Yellow catches → throws to Blue
+    if (currentSwingType === 1) {
+      let yellow = fielders[0];
+      let d   = distanceBetween(yellow.x, yellow.y, ball.x, ball.y);
+      let td  = distanceBetween(yellow.x, yellow.y, yellow.targetX, yellow.targetY);
+      if ((d < 35 || td < 8) && yellow.state === "chasing") {
+        yellow.state = "CAUGHT! ✅";
+        yellow.x = yellow.targetX; yellow.y = yellow.targetY;
+        ball.x = yellow.x; ball.y = yellow.y;
+        score += 10;
+        spawnParticles(yellow.x, yellow.y, "#FFD700", 20);
+        phase = "throw_back";
+        setTimeout(() => {
+          if (phase === "throw_back") {
+            yellow.state = "idle";
+            phase = "returning_blue";
+          }
+        }, 900);
+      }
+    }
+
+    // SHOT 2: Yellow reaches ball first → catches → Blue backs off → ball returns to Blue
+    if (currentSwingType === 2) {
+      let yellow = fielders[0];
+      let blue   = fielders[1];
+      let yd  = distanceBetween(yellow.x, yellow.y, ball.x, ball.y);
+      let ytd = distanceBetween(yellow.x, yellow.y, yellow.targetX, yellow.targetY);
+      if ((yd < 35 || ytd < 8) && yellow.state === "chasing") {
+        yellow.state = "CAUGHT! ✅";
+        yellow.x = yellow.targetX; yellow.y = yellow.targetY;
+        ball.x = yellow.x; ball.y = yellow.y;
+        score += 10;
+        spawnParticles(yellow.x, yellow.y, "#FFD700", 20);
+        // Blue backs off — he was heading toward the ball too
+        blue.state = "backing off";
+        blue.targetX = blue.startX; blue.targetY = blue.startY;
+        phase = "throw_back";
+        setTimeout(() => {
+          if (phase === "throw_back") {
+            yellow.state = "idle";
+            phase = "returning_blue";
+          }
+        }, 900);
+      }
+    }
+
+    // SHOT 3: Red catches → all celebrate
+    if (currentSwingType === 3) {
+      let red = fielders[2];
+      let d   = distanceBetween(red.x, red.y, ball.x, ball.y);
+      let td  = distanceBetween(red.x, red.y, red.targetX, red.targetY);
+      if ((d < 35 || td < 8) && red.state === "chasing") {
+        red.state = "CAUGHT! ✅";
+        red.x = red.targetX; red.y = red.targetY;
+        ball.x = red.x; ball.y = red.y;
+        score += 10;
+        spawnParticles(red.x, red.y, "#FF4444", 25);
+        red.celebrating = true;
+        phase = "celebrate";
+        phaseTimer = 0;
+        fielders[0].celebrating = true;
+        fielders[0].state = "chasing";
+        fielders[0].targetX = red.x - 45;
+        fielders[0].targetY = red.y;
+        fielders[1].celebrating = true;
+        fielders[1].state = "chasing";
+        fielders[1].targetX = red.x + 45;
+        fielders[1].targetY = red.y;
+        spawnParticles(fielders[0].x, fielders[0].y, "#FFD700", 15);
+        spawnParticles(fielders[1].x, fielders[1].y, "#00FFFF", 15);
+      }
     }
   }
 
-  // Check if ball is close to fielder (catching)
-  fielders.forEach((f, index) => {
-    if (f.state === "chasing") {
-      // Move fielder toward target
-      let dx = f.targetX - f.x;
-      let dy = f.targetY - f.y;
-      let dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist > 2) {
-        f.x += (dx / dist) * 2.5;
-        f.y += (dy / dist) * 2.5;
+  // ── Phase: Ball returning to Blue ─────────────────────────────────────────
+  if (phase === "returning_blue") {
+    let blue = fielders[1];
+    let arrived = moveTo(ball, blue.x, blue.y, 5);
+    if (arrived) {
+      ball.active = false;
+      blue.state = "ball ✅";
+      spawnParticles(blue.x, blue.y, "#00FFFF", 12);
+      phase = "idle";
+    }
+  }
+
+  // ── Phase: Celebrate ──────────────────────────────────────────────────────
+  if (phase === "celebrate") {
+    fielders.forEach(f => {
+      if (f.celebrating && f.state === "chasing") {
+        let done = moveTo(f, f.targetX, f.targetY, 2.5);
+        if (done) f.state = "YAY 🎉";
       }
+    });
+    if (phaseTimer > 1) {
+      spawnParticles(
+        fielders[2].x + (Math.random() - 0.5) * 80,
+        fielders[2].y + (Math.random() - 0.5) * 40,
+        ["#FFD700", "#00FFFF", "#FF4444", "#ffffff"][Math.floor(Math.random() * 4)],
+        3
+      );
+    }
+  }
 
-      // Check distance between fielder and ball
-      let ballDist = distanceBetween(f.x, f.y, ball.x, ball.y);
-
-      // Catch when fielder is close to ball OR reached target
-      if (ballDist < 40 || dist < 15) {
-        f.x = f.targetX;
-        f.y = f.targetY;
-
-        // SWING 1 - Yellow catches and throws back
-        if (currentSwingType === 1 && index === 0 && f.state === "chasing") {
-          f.state = "catching! 🤜";
-          setTimeout(() => { f.state = "CAUGHT! ✅"; }, 800);
-          score += 10;
-          ball.x = f.x;
-          ball.y = f.y;
-          ball.landed = false;
-          spawnParticles(f.x, f.y, "#FFD700", 20);
-
-          // Throw ball back after 1 second
-          setTimeout(() => {
-            f.state = "idle";
-            ball.returning = true;
-            spawnParticles(f.x, f.y, "#ffffff", 10);
-          }, 1000);
-        }
-
-        // SWING 2 - Blue catches, yellow backs off
-        if (currentSwingType === 2 && index === 1 && f.state === "chasing") {
-  f.state = "catching...";
-  score += 10;
-  ball.x = f.x;
-  ball.y = f.y;
-  spawnParticles(f.x, f.y, "#00FFFF", 20);
-  // Yellow backs off
-  fielders[0].state = "backing off";
-  fielders[0].targetX = fielders[0].startX;
-  fielders[0].targetY = fielders[0].startY;
-  setTimeout(() => {
-    f.state = "CAUGHT! ✅";
-    // Blue throws back to batter
-    setTimeout(() => {
-      ball.returning = true;
-      f.state = "idle";
-    }, 800);
-  }, 800);
+  particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life -= 0.022; });
+  particles = particles.filter(p => p.life > 0);
 }
 
-        // SWING 3 - Red catches, others celebrate
-        if (currentSwingType === 3 && index === 2 && f.state === "chasing") {
-          f.state = "catching!";
-          setTimeout(() => { f.state = "CAUGHT! ✅"; }, 800);
-          score += 10;
-          ball.x = f.x;
-          ball.y = f.y;
-          spawnParticles(f.x, f.y, "#FF4444", 20);
-
-          // Others celebrate immediately
-          // Yellow and Blue RUN to Red to celebrate together!
-fielders[0].celebrating = true;
-fielders[0].state = "chasing";
-fielders[0].targetX = f.x - 40;
-fielders[0].targetY = f.y;
-
-fielders[1].celebrating = true;
-fielders[1].state = "chasing";
-fielders[1].targetX = f.x + 40;
-fielders[1].targetY = f.y;
-          spawnParticles(fielders[0].x, fielders[0].y, "#FFD700", 15);
-          spawnParticles(fielders[1].x, fielders[1].y, "#00FFFF", 15);
-        }
-      }
-    }
-
-    // Back off movement
-    if (f.state === "backing off") {
-      let dx = f.targetX - f.x;
-      let dy = f.targetY - f.y;
-      let dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist > 5) {
-        f.x += (dx / dist) * 1.5;
-        f.y += (dy / dist) * 1.5;
-      } else {
-        f.state = "idle";
-      }
-    }
-  });
-
-  particles.forEach(p => {
-    p.x += p.vx;
-    p.y += p.vy;
-    p.life -= 0.022;
-  });
-  particles = particles.filter(p => p.life > 0);
+function getSubtitle() {
+  if (lastSwing === "") return "";
+  if (currentSwingType === 1) {
+    if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
+    if (phase === "batter_hit")     return "🏏 Batsman hits! Ball flying LEFT toward Yellow...";
+    if (phase === "chasing" || phase === "throw_back") return "🟡 Yellow chasing... catches the ball!";
+    if (phase === "returning_blue") return "🟡 Yellow throws ball back to 🔵 Blue!";
+    if (phase === "idle")           return "🔵 Blue has the ball. Ready!";
+  }
+  if (currentSwingType === 2) {
+    if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
+    if (phase === "batter_hit")     return "🏏 Batsman hits into the GAP between Yellow & Blue...";
+    if (phase === "chasing" || phase === "throw_back") return "🟡 Yellow & 🔵 Blue both chase! Yellow gets there first!";
+    if (phase === "returning_blue") return "🟡 Yellow catches it! Throws back to 🔵 Blue!";
+    if (phase === "idle")           return "🔵 Blue has the ball. Ready!";
+  }
+  if (currentSwingType === 3) {
+    if (phase === "blue_throw")  return "🔵 Blue throws ball to batsman...";
+    if (phase === "batter_hit")  return "🏏 Batsman hits RIGHT toward Red...";
+    if (phase === "chasing")     return "🔴 Red chasing the ball... almost there!";
+    if (phase === "celebrate")   return "🔴 Red CATCHES it! 🟡 🔵 Everyone celebrates! 🎉";
+    if (phase === "idle")        return "🎉 Great catch! Team celebrates!";
+  }
+  return "";
 }
 
 function draw() {
@@ -256,11 +340,8 @@ function draw() {
   // Field
   ctx.fillStyle = "#2d8a1f";
   ctx.fillRect(0, 0, 800, 500);
-
   for (let i = 0; i < 8; i++) {
-    ctx.fillStyle = i % 2 === 0
-      ? "rgba(0,0,0,0.07)"
-      : "rgba(255,255,255,0.03)";
+    ctx.fillStyle = i % 2 === 0 ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.03)";
     ctx.fillRect(i * 100, 0, 100, 500);
   }
 
@@ -276,14 +357,21 @@ function draw() {
   // Base lines
   ctx.strokeStyle = "rgba(255,255,255,0.2)";
   ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(400, 440);
-  ctx.lineTo(100, 160);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(400, 440);
-  ctx.lineTo(700, 160);
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(400, 440); ctx.lineTo(100, 160); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(400, 440); ctx.lineTo(700, 160); ctx.stroke();
+
+  // Draw land target (debug dots) — comment out if not needed
+  if (phase === "batter_hit" || phase === "chasing") {
+    let land = LAND[currentSwingType];
+    if (land) {
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(land.x, land.y, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
 
   // HUD
   ctx.fillStyle = "rgba(0,0,0,0.75)";
@@ -342,27 +430,16 @@ function draw() {
 
   // Fielders
   fielders.forEach(f => {
-    let bob = f.celebrating
-      ? Math.sin(time * 10) * 8
-      : Math.sin(time * 2) * 2;
+    let bob = f.celebrating ? Math.sin(time * 10) * 8 : Math.sin(time * 2) * 2;
 
-    // Shadow
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.beginPath();
     ctx.ellipse(f.x, f.y + 22, 15, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glow
-    if (f.state === "chasing") {
-      ctx.shadowColor = f.color;
-      ctx.shadowBlur = 22;
-    }
-    if (f.celebrating) {
-      ctx.shadowColor = "#ffffff";
-      ctx.shadowBlur = 30;
-    }
+    if (f.state === "chasing")  { ctx.shadowColor = f.color; ctx.shadowBlur = 22; }
+    if (f.celebrating)          { ctx.shadowColor = "#ffffff"; ctx.shadowBlur = 30; }
 
-    // Body
     ctx.fillStyle = f.color;
     ctx.beginPath();
     ctx.arc(f.x, f.y + bob, 19, 0, Math.PI * 2);
@@ -372,12 +449,10 @@ function draw() {
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Legs
     ctx.fillStyle = f.color;
     ctx.fillRect(f.x - 10, f.y + bob + 17, 8, 13);
-    ctx.fillRect(f.x + 2, f.y + bob + 17, 8, 13);
+    ctx.fillRect(f.x + 2,  f.y + bob + 17, 8, 13);
 
-    // Name
     ctx.fillStyle = "rgba(0,0,0,0.65)";
     ctx.fillRect(f.x - 26, f.y + bob - 42, 52, 18);
     ctx.fillStyle = "white";
@@ -385,43 +460,31 @@ function draw() {
     ctx.textAlign = "center";
     ctx.fillText(f.name, f.x, f.y + bob - 28);
 
-    // State badge
-    let bc = f.state === "idle" ? "#444" :
-             f.state === "chasing" ? "#ff6600" :
+    let isSuccess = f.state.includes("✅") || f.state.includes("YAY") || f.state === "ball ✅";
+    let bc = f.state === "idle"        ? "#444"    :
+             f.state === "chasing"     ? "#ff6600" :
              f.state === "backing off" ? "#888888" :
-             f.celebrating ? "#cc00ff" : "#00bb33";
+             f.state === "throwing"    ? "#0055ff" :
+             isSuccess                 ? "#00bb33" :
+             f.celebrating             ? "#cc00ff" : "#00bb33";
+
     ctx.fillStyle = bc;
-    ctx.fillRect(f.x - 26, f.y + bob + 32, 52, 17);
+    ctx.fillRect(f.x - 30, f.y + bob + 32, 60, 17);
     ctx.fillStyle = "white";
     ctx.font = "bold 10px Arial";
-    ctx.fillText(
-      f.celebrating ? "YAY 🎉" : f.state,
-      f.x, f.y + bob + 44
-    );
+    let label = f.celebrating && (f.state === "chasing" || f.state === "YAY 🎉") ? "YAY 🎉" : f.state;
+    ctx.fillText(label, f.x, f.y + bob + 44);
   });
-  // Action subtitle at bottom of canvas
-  if (lastSwing !== "") {
-    let subText = "";
-    
-    if (currentSwingType === 1) {
-      subText = "🟡 Yellow is chasing... catching... throwing back!";
-    }
-    if (currentSwingType === 2) {
-      subText = "🟡 Yellow + 🔵 Blue both chase... Blue catches! Yellow backs off!";
-    }
-    if (currentSwingType === 3) {
-      subText = "🔴 Red chasing... catches it! 🟡🔵 Others celebrate!";
-    }
 
-    // Dark background bar
+  // Subtitle bar
+  let subtitle = getSubtitle();
+  if (subtitle !== "") {
     ctx.fillStyle = "rgba(0,0,0,0.75)";
     ctx.fillRect(0, 455, 800, 45);
-
-    // Subtitle text
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 14px Arial";
     ctx.textAlign = "center";
-    ctx.fillText(subText, 400, 480);
+    ctx.fillText(subtitle, 400, 480);
   }
 
   ctx.textAlign = "left";
