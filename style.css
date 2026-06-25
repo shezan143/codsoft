@@ -1,0 +1,265 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: radial-gradient(ellipse at top, #0f0c29, #302b63, #24243e);
+  color: white;
+  text-align: center;
+  font-family: 'Segoe UI', Arial, sans-serif;
+  min-height: 100vh;
+  padding: 15px;
+}
+
+h1 {
+  font-size: 32px;
+  color: #f5c518;
+  text-shadow: 0 0 20px #f5c518, 0 0 40px #ff6600;
+  margin-bottom: 4px;
+  letter-spacing: 2px;
+}
+
+p {
+  color: #aaaaaa;
+  margin-bottom: 12px;
+  font-size: 15px;
+}
+
+p b {
+  color: #f5c518;
+  font-size: 16px;
+}
+
+#mainLayout {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+/* Game Section */
+#gameSection {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+#gameSection canvas {
+  border: 3px solid #f5c518;
+  border-radius: 16px;
+  display: block;
+  box-shadow:
+    0 0 30px rgba(245,197,24,0.4),
+    0 0 60px rgba(245,197,24,0.1),
+    inset 0 0 30px rgba(0,0,0,0.3);
+}
+
+button {
+  margin-top: 14px;
+  padding: 12px 40px;
+  font-size: 16px;
+  cursor: pointer;
+  background: linear-gradient(135deg, #f5c518, #ff6600);
+  color: white;
+  border: none;
+  border-radius: 30px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  box-shadow:
+    0 4px 20px rgba(255,100,0,0.5),
+    0 0 10px rgba(245,197,24,0.3);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+button:hover {
+  transform: scale(1.07);
+  box-shadow: 0 6px 25px rgba(255,100,0,0.7);
+}
+
+/* Flowchart Panel */
+#flowchart {
+  background: linear-gradient(160deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
+  border: 1.5px solid rgba(245,197,24,0.3);
+  border-radius: 20px;
+  padding: 22px 18px;
+  min-width: 370px;
+  max-width: 410px;
+  text-align: center;
+  box-shadow:
+    0 8px 32px rgba(0,0,0,0.4),
+    inset 0 1px 0 rgba(255,255,255,0.1);
+  backdrop-filter: blur(10px);
+}
+
+#flowchart h2 {
+  color: #f5c518;
+  margin-bottom: 14px;
+  font-size: 17px;
+  letter-spacing: 1px;
+  text-shadow: 0 0 10px rgba(245,197,24,0.5);
+}
+
+/* Flow boxes */
+.flow-box {
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: bold;
+  margin: 0 auto;
+  max-width: 120px;
+  letter-spacing: 0.5px;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+  transition: transform 0.2s;
+}
+
+.flow-box:hover {
+  transform: scale(1.05);
+}
+
+.flow-arrow {
+  font-size: 16px;
+  color: rgba(255,255,255,0.4);
+  margin: 3px 0;
+  line-height: 1;
+}
+
+.flow-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.flow-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Box Colors */
+.start {
+  background: linear-gradient(135deg, #f5c518, #e6a800);
+  color: #000;
+  max-width: 160px;
+  font-size: 13px;
+  padding: 9px 14px;
+  box-shadow: 0 0 15px rgba(245,197,24,0.5);
+}
+
+.key1 {
+  background: linear-gradient(135deg, #FFD700, #cc9900);
+  color: #000;
+}
+
+.key2 {
+  background: linear-gradient(135deg, #00CCCC, #007777);
+  color: #000;
+}
+
+.key3 {
+  background: linear-gradient(135deg, #FF4444, #aa0000);
+  color: #fff;
+}
+
+.idle {
+  background: linear-gradient(135deg, #3a3a3a, #222);
+  color: #aaa;
+  border: 1px solid #555;
+}
+
+.chase {
+  background: linear-gradient(135deg, #ff6600, #cc3300);
+  color: white;
+  box-shadow: 0 0 10px rgba(255,100,0,0.4);
+}
+
+.chase2 {
+  background: linear-gradient(135deg, #ff6600, #cc3300);
+  color: white;
+  box-shadow: 0 0 10px rgba(255,100,0,0.4);
+}
+
+.catch {
+  background: linear-gradient(135deg, #00cc44, #007722);
+  color: white;
+  box-shadow: 0 0 10px rgba(0,200,60,0.4);
+}
+
+.throw {
+  background: linear-gradient(135deg, #0066ff, #003399);
+  color: white;
+  box-shadow: 0 0 10px rgba(0,100,255,0.4);
+}
+
+.backoff {
+  background: linear-gradient(135deg, #666, #333);
+  color: #ccc;
+}
+
+.celebrate {
+  background: linear-gradient(135deg, #cc00ff, #660099);
+  color: white;
+  box-shadow: 0 0 10px rgba(200,0,255,0.4);
+}
+
+.score {
+  background: linear-gradient(135deg, #f5c518, #e6a800);
+  color: black;
+  max-width: 160px;
+  font-size: 13px;
+  padding: 9px 14px;
+  box-shadow: 0 0 15px rgba(245,197,24,0.5);
+}
+
+.reset-box {
+  background: linear-gradient(135deg, #2a2a2a, #111);
+  color: #888;
+  max-width: 160px;
+  border: 1px solid #444;
+}
+
+/* Divider */
+.flow-divider {
+  border: none;
+  border-top: 1px solid rgba(255,255,255,0.1);
+  margin: 14px 0;
+}
+
+/* Legend */
+#legend {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255,255,255,0.1);
+  text-align: left;
+}
+
+#legend h3 {
+  color: #f5c518;
+  margin-bottom: 10px;
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: #cccccc;
+}
+
+.legend-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.5);
+  flex-shrink: 0;
+  box-shadow: 0 0 8px currentColor;
+}
