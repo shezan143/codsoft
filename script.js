@@ -7,6 +7,49 @@ let ball, fielders, particles, score, swingCount, lastSwing, time;
 let currentSwingType = 0;
 let phase = "idle";
 let phaseTimer = 0;
+let activeStates = []; // tracks which flowchart states are currently active
+
+// ── State machine node IDs for highlighting ───────────────────────────────
+// Maps phase+swing → array of flow-box element IDs to highlight
+const STATE_MAP = {
+  "1_blue_throw":     ["sm1-idle"],
+  "1_batter_hit":     ["sm1-chase"],
+  "1_chasing":        ["sm1-chase"],
+  "1_throw_back":     ["sm1-catch"],
+  "1_returning_blue": ["sm1-throw"],
+  "1_idle":           ["sm1-throw"],
+  "2_blue_throw":     ["sm2-idle"],
+  "2_batter_hit":     ["sm2-chase"],
+  "2_chasing":        ["sm2-catch"],
+  "2_throw_back":     ["sm2-catch"],
+  "2_celebrate":      ["sm2-celebrate"],
+  "2_idle":           ["sm2-celebrate"],
+  "3_blue_throw":     ["sm3-idle"],
+  "3_batter_hit":     ["sm3-chase"],
+  "3_chasing":        ["sm3-catch"],
+  "3_celebrate":      ["sm3-celebrate"],
+  "3_idle":           ["sm3-celebrate"],
+};
+
+function highlightStates() {
+  // Clear all highlights
+  document.querySelectorAll(".flow-box").forEach(el => el.classList.remove("active-state"));
+  if (currentSwingType === 0) return;
+  const key = `${currentSwingType}_${phase}`;
+  const ids = STATE_MAP[key] || [];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add("active-state");
+  });
+}
+
+function showShotStateMachine(shot) {
+  // Show only the selected shot's state machine column, hide others + full view
+  document.getElementById("sm-full").style.display    = shot === 0 ? "block" : "none";
+  document.getElementById("sm-shot1").style.display   = shot === 1 ? "block" : "none";
+  document.getElementById("sm-shot2").style.display   = shot === 2 ? "block" : "none";
+  document.getElementById("sm-shot3").style.display   = shot === 3 ? "block" : "none";
+}
 
 function init() {
   ball = { x: 400, y: 420, vx: 0, vy: 0, active: false, landed: false, throwingTo: null, bounced: false };
@@ -18,6 +61,8 @@ function init() {
   phase = "idle";
   phaseTimer = 0;
   currentSwingType = 0;
+  showShotStateMachine(0);
+  highlightStates();
 
   fielders = [
     { x: 150, y: 220, startX: 150, startY: 220, targetX: 150, targetY: 220,
@@ -67,17 +112,28 @@ function swing(type) {
   currentSwingType = type;
   swingCount++;
   particles = [];
+  // FIX #7/#8: Animate reset before starting next shot
+  phase = "resetting";
+  phaseTimer = 0;
+  showShotStateMachine(type);
+
+  if (type === 1) lastSwing = "LINE DRIVE 💨";
+  if (type === 2) lastSwing = "GAP SHOT 🎯";
+  if (type === 3) lastSwing = "DEFENSIVE BUNT 🏏";
+}
+
+// Called after reset animation completes — actually starts the shot
+function startShot(type) {
   resetFielders();
   phase = "blue_throw";
   phaseTimer = 0;
 
-  // Ball starts at Blue for throw to batter
   ball.x = fielders[1].x;
   ball.y = fielders[1].y;
   ball.landed = false;
   ball.active = true;
   ball.throwingTo = "batter";
-  ball.bounced = false;  // reset bounce flag
+  ball.bounced = false;
   fielders[1].state = "throwing";
 
   let dx = 400 - ball.x;
@@ -86,9 +142,7 @@ function swing(type) {
   ball.vx = (dx / dist) * 6;
   ball.vy = (dy / dist) * 6;
 
-  if (type === 1) lastSwing = "LINE DRIVE 💨";
-  if (type === 2) lastSwing = "GAP SHOT 🎯";
-  if (type === 3) lastSwing = "RIGHT SIDE 🔴";
+  highlightStates();
 }
 
 document.addEventListener("keydown", (e) => {
@@ -103,22 +157,60 @@ function distanceBetween(ax, ay, bx, by) {
   return Math.sqrt((ax - bx) ** 2 + (ay - by) ** 2);
 }
 
-// ─── BALL LAND POSITIONS per swing ───────────────────────────────────────────
-// Swing 1: ball lands near Yellow (left side)  → 175, 240
-// Swing 2: ball lands BETWEEN Yellow & Blue    → 290, 175
-// Swing 3: ball lands near Red (right side)    → 625, 240
 const LAND = {
   1: { x: 175, y: 240 },
   2: { x: 290, y: 175 },
-  3: { x: 625, y: 240 },
+  3: { x: 500, y: 310 }, // FIX #5: Bunt lands close, low arc — fielder intercepts
 };
 
-// Swing 1 bounce point: on the pitch, closer to batter side
 const BOUNCE_PT = { x: 320, y: 390 };
+
+// ── Celebration helper (same as Shot 3 style) ─────────────────────────────
+function triggerCelebration(catcher, catcherIdx) {
+  catcher.state = "CAUGHT! ✅";
+  catcher.x = catcher.targetX; catcher.y = catcher.targetY;
+  ball.x = catcher.x; ball.y = catcher.y;
+  score += 10;
+  spawnParticles(catcher.x, catcher.y, catcher.color, 25);
+  catcher.celebrating = true;
+  phase = "celebrate";
+  phaseTimer = 0;
+
+  // All other fielders run to catcher to celebrate
+  fielders.forEach((f, i) => {
+    if (i !== catcherIdx) {
+      f.celebrating = true;
+      f.state = "chasing";
+      // Spread them slightly around the catcher
+      let offset = (i === 0) ? -50 : 50;
+      f.targetX = catcher.x + offset;
+      f.targetY = catcher.y + 10;
+      spawnParticles(f.x, f.y, f.color, 15);
+    }
+  });
+  highlightStates();
+}
 
 function update() {
   time += 0.05;
   phaseTimer += 0.05;
+
+  // ── Phase: Reset animation before starting a new shot ─────────────────
+  if (phase === "resetting") {
+    // Move all fielders back to start positions smoothly
+    let allHome = true;
+    fielders.forEach(f => {
+      let done = moveTo(f, f.startX, f.startY, 3.5);
+      if (!done) allHome = false;
+      f.celebrating = false;
+      f.state = "idle";
+    });
+    ball.active = false;
+    if (allHome || phaseTimer > 1.2) {
+      startShot(currentSwingType);
+    }
+    return;
+  }
 
   // ── Phase: Blue throws to batter ──────────────────────────────────────────
   if (phase === "blue_throw") {
@@ -127,63 +219,63 @@ function update() {
       fielders[1].state = "idle";
       phase = "batter_hit";
       phaseTimer = 0;
+      highlightStates();
 
       let land = LAND[currentSwingType];
 
       if (currentSwingType === 1) {
-        // ── SWING 1: Arc to bounce point first ──────────────────────────────
-        // Fly from batter (400,420) to bounce point (287,370)
         let frames = 28;
         let gravity = 0.18;
         let dx = BOUNCE_PT.x - 400;
         let dy = BOUNCE_PT.y - 420;
         let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
-        let vx0 = dx / frames;
-        ball.vx = vx0;
+        ball.vx = dx / frames;
         ball.vy = vy0;
         ball.bounced = false;
         ball.landed = false;
-
-        // Yellow starts chasing toward final land position right away
         fielders[0].state = "chasing";
         fielders[0].targetX = land.x;
         fielders[0].targetY = land.y;
 
       } else if (currentSwingType === 2) {
-        // ── SWING 2: Normal arc, fielders chase IMMEDIATELY while ball is in air ──
+        // FIX #3: Blue stops early (back from ball), not running all the way to catch spot
         let frames = 55;
         let gravity = 0.18;
         let dx = land.x - 400;
         let dy = land.y - 420;
         let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
-        let vx0 = dx / frames;
-        ball.vx = vx0;
+        ball.vx = dx / frames;
         ball.vy = vy0;
         ball.landed = false;
 
-        // Both Yellow & Blue start chasing immediately (ball still in air)
+        // Yellow chases to ball; Blue moves only partway (backup position)
         fielders[0].state = "chasing";
         fielders[0].targetX = land.x;
         fielders[0].targetY = land.y;
-        fielders[1].state = "chasing";
-        fielders[1].targetX = land.x + 20;
-        fielders[1].targetY = land.y + 10;
+        // Blue: backup position — stays roughly halfway between start and ball
+        fielders[1].state = "backing off";
+        fielders[1].targetX = (fielders[1].startX + land.x) / 2 + 20;
+        fielders[1].targetY = (fielders[1].startY + land.y) / 2 + 10;
 
       } else {
-        // ── SWING 3: Normal arc ──────────────────────────────────────────────
-        let frames = 55;
+        // FIX #5: Shot 3 — low bunt arc, short distance
+        let frames = 30;
         let gravity = 0.18;
         let dx = land.x - 400;
         let dy = land.y - 420;
         let vy0 = (dy - 0.5 * gravity * frames * frames) / frames;
-        let vx0 = dx / frames;
-        ball.vx = vx0;
+        ball.vx = dx / frames;
         ball.vy = vy0;
         ball.landed = false;
 
-        fielders[2].state = "chasing";
-        fielders[2].targetX = land.x;
-        fielders[2].targetY = land.y;
+        // Yellow intercepts the bunt — runs toward it; Blue stays put
+        fielders[0].state = "chasing";
+        fielders[0].targetX = land.x;
+        fielders[0].targetY = land.y;
+        // Blue doesn't need to move (stays near start)
+        fielders[1].state = "idle";
+        // Red also stays put (it's a bunt toward infield)
+        fielders[2].state = "idle";
       }
     }
   }
@@ -196,16 +288,13 @@ function update() {
 
     let land = LAND[currentSwingType];
 
-    // ── SWING 1: Handle bounce ───────────────────────────────────────────────
     if (currentSwingType === 1 && !ball.bounced) {
       let nearBounce = distanceBetween(ball.x, ball.y, BOUNCE_PT.x, BOUNCE_PT.y) < 14;
       let descending = ball.vy > 0;
       if (nearBounce && descending) {
-        ball.x = BOUNCE_PT.x;
-        ball.y = BOUNCE_PT.y;
+        ball.x = BOUNCE_PT.x; ball.y = BOUNCE_PT.y;
         ball.bounced = true;
         spawnParticles(ball.x, ball.y, "#ffffff", 10);
-        // Recalculate velocity: fresh arc from bounce point to Yellow catch spot
         let frames = 35;
         let gravity = 0.18;
         let bdx = land.x - ball.x;
@@ -215,34 +304,38 @@ function update() {
       }
     }
 
-    // After bounce (swing 1), check if ball reached Yellow's catch spot
     if (currentSwingType === 1 && ball.bounced) {
       let nearLand = distanceBetween(ball.x, ball.y, land.x, land.y) < 14;
       let pastPeak  = ball.vy > 0 && ball.y >= land.y - 5;
       if (nearLand || pastPeak) {
-        ball.x = land.x;
-        ball.y = land.y;
+        ball.x = land.x; ball.y = land.y;
         ball.vy = 0; ball.vx = 0;
         ball.landed = true;
         phase = "chasing";
+        highlightStates();
       }
     }
 
-    // ── SWING 2 & 3: Normal landing check ────────────────────────────────────
     if (currentSwingType !== 1) {
       let nearLand = distanceBetween(ball.x, ball.y, land.x, land.y) < 14;
       let pastPeak  = ball.vy > 0 && ball.y >= land.y - 5;
-
       if (nearLand || pastPeak) {
-        ball.x = land.x;
-        ball.y = land.y;
+        ball.x = land.x; ball.y = land.y;
         ball.vy = 0; ball.vx = 0;
         ball.landed = true;
         phase = "chasing";
+        highlightStates();
       }
     }
 
-    // Canvas edge guards
+    // Move fielders during ball flight
+    if (currentSwingType === 2 || currentSwingType === 3) {
+      fielders.forEach(f => {
+        if (f.state === "chasing") moveTo(f, f.targetX, f.targetY, 2.5);
+        if (f.state === "backing off") moveTo(f, f.targetX, f.targetY, 1.5);
+      });
+    }
+
     if (ball.x < 20)  { ball.x = 20;  ball.vx = 0; }
     if (ball.x > 780) { ball.x = 780; ball.vx = 0; }
     if (ball.y < 10)  { ball.y = 10;  ball.vy = 0; }
@@ -251,7 +344,7 @@ function update() {
   // ── Phase: Fielders chase ─────────────────────────────────────────────────
   if (phase === "chasing") {
     fielders.forEach(f => {
-      if (f.state === "chasing")      moveTo(f, f.targetX, f.targetY, 2.5);
+      if (f.state === "chasing") moveTo(f, f.targetX, f.targetY, 2.5);
       if (f.state === "backing off") {
         let done = moveTo(f, f.targetX, f.targetY, 1.5);
         if (done) f.state = "idle";
@@ -261,8 +354,8 @@ function update() {
     // SHOT 1: Yellow catches → throws to Blue
     if (currentSwingType === 1) {
       let yellow = fielders[0];
-      let d   = distanceBetween(yellow.x, yellow.y, ball.x, ball.y);
-      let td  = distanceBetween(yellow.x, yellow.y, yellow.targetX, yellow.targetY);
+      let d  = distanceBetween(yellow.x, yellow.y, ball.x, ball.y);
+      let td = distanceBetween(yellow.x, yellow.y, yellow.targetX, yellow.targetY);
       if ((d < 35 || td < 8) && yellow.state === "chasing") {
         yellow.state = "CAUGHT! ✅";
         yellow.x = yellow.targetX; yellow.y = yellow.targetY;
@@ -270,78 +363,42 @@ function update() {
         score += 10;
         spawnParticles(yellow.x, yellow.y, "#FFD700", 20);
         phase = "throw_back";
+        highlightStates();
         setTimeout(() => {
           if (phase === "throw_back") {
             yellow.state = "idle";
             phase = "returning_blue";
+            highlightStates();
           }
         }, 900);
       }
     }
 
-    // SHOT 2: Yellow reaches ball first → catches → Blue backs off → ball returns to Blue
+    // SHOT 2: Yellow catches → FIX #4/#5: ALL celebrate near Yellow
     if (currentSwingType === 2) {
       let yellow = fielders[0];
       let blue   = fielders[1];
       let yd  = distanceBetween(yellow.x, yellow.y, ball.x, ball.y);
       let ytd = distanceBetween(yellow.x, yellow.y, yellow.targetX, yellow.targetY);
       if ((yd < 35 || ytd < 8) && yellow.state === "chasing") {
-        yellow.state = "CAUGHT! ✅";
-        yellow.x = yellow.targetX; yellow.y = yellow.targetY;
-        ball.x = yellow.x; ball.y = yellow.y;
-        score += 10;
-        spawnParticles(yellow.x, yellow.y, "#FFD700", 20);
-        // Blue backs off — he was heading toward the ball too
-        blue.state = "backing off";
-        blue.targetX = blue.startX; blue.targetY = blue.startY;
-        phase = "throw_back";
-        setTimeout(() => {
-          if (phase === "throw_back") {
-            yellow.state = "idle";
-            phase = "returning_blue";
-          }
-        }, 900);
+        // FIX #3: Blue stops moving when yellow is in position — already handled above
+        // FIX #4/#6: Trigger celebration like Shot 3 (everyone runs to catcher)
+        triggerCelebration(yellow, 0);
       }
     }
 
-    // SHOT 3: Red catches → all celebrate
+    // SHOT 3: Yellow (infield) intercepts bunt → all celebrate
     if (currentSwingType === 3) {
-      let red = fielders[2];
-      let d   = distanceBetween(red.x, red.y, ball.x, ball.y);
-      let td  = distanceBetween(red.x, red.y, red.targetX, red.targetY);
-      if ((d < 35 || td < 8) && red.state === "chasing") {
-        red.state = "CAUGHT! ✅";
-        red.x = red.targetX; red.y = red.targetY;
-        ball.x = red.x; ball.y = red.y;
-        score += 10;
-        spawnParticles(red.x, red.y, "#FF4444", 25);
-        red.celebrating = true;
-        phase = "celebrate";
-        phaseTimer = 0;
-        fielders[0].celebrating = true;
-        fielders[0].state = "chasing";
-        fielders[0].targetX = red.x - 45;
-        fielders[0].targetY = red.y;
-        fielders[1].celebrating = true;
-        fielders[1].state = "chasing";
-        fielders[1].targetX = red.x + 45;
-        fielders[1].targetY = red.y;
-        spawnParticles(fielders[0].x, fielders[0].y, "#FFD700", 15);
-        spawnParticles(fielders[1].x, fielders[1].y, "#00FFFF", 15);
+      let yellow = fielders[0];
+      let d  = distanceBetween(yellow.x, yellow.y, ball.x, ball.y);
+      let td = distanceBetween(yellow.x, yellow.y, yellow.targetX, yellow.targetY);
+      if ((d < 35 || td < 8) && yellow.state === "chasing") {
+        triggerCelebration(yellow, 0);
       }
     }
   }
 
-  // ── Phase: Fielders chase while ball still in air (Swing 2 early chase) ───
-  // NOTE: For swing 2, chasing starts in batter_hit phase already.
-  // We also need fielders to keep moving during batter_hit for swing 2.
-  if (phase === "batter_hit" && currentSwingType === 2) {
-    fielders.forEach(f => {
-      if (f.state === "chasing") moveTo(f, f.targetX, f.targetY, 2.5);
-    });
-  }
-
-  // ── Phase: Ball returning to Blue ─────────────────────────────────────────
+  // ── Phase: Ball returning to Blue (Shot 1 only) ───────────────────────────
   if (phase === "returning_blue") {
     let blue = fielders[1];
     let arrived = moveTo(ball, blue.x, blue.y, 5);
@@ -350,6 +407,7 @@ function update() {
       blue.state = "ball ✅";
       spawnParticles(blue.x, blue.y, "#00FFFF", 12);
       phase = "idle";
+      highlightStates();
     }
   }
 
@@ -362,9 +420,11 @@ function update() {
       }
     });
     if (phaseTimer > 1) {
+      // Spawn confetti around the catching fielder
+      let catcher = currentSwingType === 2 ? fielders[0] : fielders[0];
       spawnParticles(
-        fielders[2].x + (Math.random() - 0.5) * 80,
-        fielders[2].y + (Math.random() - 0.5) * 40,
+        catcher.x + (Math.random() - 0.5) * 80,
+        catcher.y + (Math.random() - 0.5) * 40,
         ["#FFD700", "#00FFFF", "#FF4444", "#ffffff"][Math.floor(Math.random() * 4)],
         3
       );
@@ -376,8 +436,9 @@ function update() {
 }
 
 function getSubtitle() {
-  if (lastSwing === "") return "";
+  if (lastSwing === "") return "Press 1, 2 or 3 to play a shot!";
   if (currentSwingType === 1) {
+    if (phase === "resetting")      return "⏳ Fielders resetting...";
     if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
     if (phase === "batter_hit" && !ball.bounced) return "🏏 Batsman hits! Ball flying LEFT... watch for the bounce!";
     if (phase === "batter_hit" && ball.bounced)  return "⬆️ Ball bounced! Rolling toward Yellow...";
@@ -386,18 +447,20 @@ function getSubtitle() {
     if (phase === "idle")           return "🔵 Blue has the ball. Ready!";
   }
   if (currentSwingType === 2) {
+    if (phase === "resetting")      return "⏳ Fielders resetting...";
     if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
-    if (phase === "batter_hit")     return "🏏 Batsman hits into the GAP! Yellow & Blue already chasing!";
-    if (phase === "chasing" || phase === "throw_back") return "🟡 Yellow gets there first! Blue backs off!";
-    if (phase === "returning_blue") return "🟡 Yellow catches it! Throws back to 🔵 Blue!";
-    if (phase === "idle")           return "🔵 Blue has the ball. Ready!";
+    if (phase === "batter_hit")     return "🏏 Gap shot! Yellow chases — Blue holds backup position!";
+    if (phase === "chasing")        return "🟡 Yellow gets there first! CAUGHT! Everyone celebrates!";
+    if (phase === "celebrate")      return "🎉 Yellow catches it! 🔵 🔴 Everyone runs in to celebrate!";
+    if (phase === "idle")           return "🎉 Great catch! Team celebrating!";
   }
   if (currentSwingType === 3) {
-    if (phase === "blue_throw")  return "🔵 Blue throws ball to batsman...";
-    if (phase === "batter_hit")  return "🏏 Batsman hits RIGHT toward Red...";
-    if (phase === "chasing")     return "🔴 Red chasing the ball... almost there!";
-    if (phase === "celebrate")   return "🔴 Red CATCHES it! 🟡 🔵 Everyone celebrates! 🎉";
-    if (phase === "idle")        return "🎉 Great catch! Team celebrates!";
+    if (phase === "resetting")      return "⏳ Fielders resetting...";
+    if (phase === "blue_throw")     return "🔵 Blue throws ball to batsman...";
+    if (phase === "batter_hit")     return "🏏 Defensive bunt! Low and short — Yellow intercepts!";
+    if (phase === "chasing")        return "🟡 Yellow charges in on the bunt...";
+    if (phase === "celebrate")      return "🟡 Yellow intercepts! 🔵 🔴 Everyone celebrates! 🎉";
+    if (phase === "idle")           return "🎉 Perfect field! Team celebrates!";
   }
   return "";
 }
@@ -427,19 +490,6 @@ function draw() {
   ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(400, 440); ctx.lineTo(100, 160); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(400, 440); ctx.lineTo(700, 160); ctx.stroke();
-
-  // Draw land target (debug dots) — comment out if not needed
-  if (phase === "batter_hit" || phase === "chasing") {
-    let land = LAND[currentSwingType];
-    if (land) {
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(land.x, land.y, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-  }
 
   // HUD
   ctx.fillStyle = "rgba(0,0,0,0.75)";

@@ -7,7 +7,7 @@
 </head>
 <body>
   <h1>⚾ Fielding Prototype</h1>
-  <p>Press <b>1</b> = Line Drive &nbsp;|&nbsp; <b>2</b> = Gap Shot &nbsp;|&nbsp; <b>3</b> = Right Side</p>
+  <p>Press <b>1</b> = Line Drive &nbsp;|&nbsp; <b>2</b> = Gap Shot &nbsp;|&nbsp; <b>3</b> = Defensive Bunt</p>
 
   <div id="mainLayout">
     <!-- Game Canvas -->
@@ -17,73 +17,165 @@
       <button id="resetBtn">🔄 Reset</button>
     </div>
 
-    <!-- Flowchart -->
+    <!-- Flowchart panel -->
     <div id="flowchart">
       <h2>🔄 Fielder State Machine</h2>
 
-      <div class="flow-box start">🏏 BATTER HITS</div>
-      <div class="flow-arrow">↓</div>
+      <!-- ── FULL VIEW: shown when no shot is selected ─────────────────── -->
+      <div id="sm-full">
+        <div class="flow-box start">🏏 BATTER HITS</div>
+        <div class="flow-arrow">↓</div>
 
-      <div class="flow-row">
-        <div class="flow-col">
-          <div class="flow-box key1">1️⃣ LINE DRIVE</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box idle">😐 IDLE</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box chase">🏃 CHASING</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box catch">🤜 YELLOW CATCHES</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box throw">↩️ THROWS BACK</div>
+        <div class="flow-row">
+          <div class="flow-col">
+            <div class="flow-box key1">1️⃣ LINE DRIVE</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box idle">😐 IDLE</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box chase">🏃 YELLOW CHASES</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box catch">✅ YELLOW CATCHES</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box throw">↩️ THROWS TO BLUE</div>
+          </div>
+
+          <div class="flow-col">
+            <div class="flow-box key2">2️⃣ GAP SHOT</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box idle">😐 IDLE</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box chase2">🏃 YELLOW CHASES<br><small>BLUE HOLDS BACKUP</small></div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box catch">✅ YELLOW CATCHES</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box celebrate">🎊 ALL CELEBRATE</div>
+          </div>
+
+          <div class="flow-col">
+            <div class="flow-box key3">3️⃣ BUNT</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box idle">😐 IDLE</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box chase">🏃 YELLOW INTERCEPTS</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box catch">✅ YELLOW CATCHES</div>
+            <div class="flow-arrow">↓</div>
+            <div class="flow-box celebrate">🎊 ALL CELEBRATE</div>
+          </div>
         </div>
 
-        <div class="flow-col">
-          <div class="flow-box key2">2️⃣ GAP SHOT</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box idle">😐 IDLE</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box chase2">🏃🏃 BOTH CHASE</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box catch">🎯 YELLOW CATCHES</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box backoff">🚶 BLUE BACKS OFF</div>
-        </div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box score">⭐ SCORE +10</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box reset-box">🔄 RESET → IDLE</div>
 
-        <div class="flow-col">
-          <div class="flow-box key3">3️⃣ RIGHT SIDE</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box idle">😐 IDLE</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box chase">🏃 RED CHASES</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box catch">🎉 RED CATCHES</div>
-          <div class="flow-arrow">↓</div>
-          <div class="flow-box celebrate">🎊 ALL CELEBRATE</div>
+        <div id="legend">
+          <h3>👥 Fielder Legend</h3>
+          <div class="legend-item"><div class="legend-dot" style="background:#FFD700"></div><span>LEFT (Yellow) — intercepts most shots</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:#00FFFF"></div><span>CENTER (Blue) — backup / holds ball</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:#FF4444"></div><span>RIGHT (Red) — deep cover</span></div>
+        </div>
+      </div><!-- /#sm-full -->
+
+      <!-- ── SHOT 1 STATE MACHINE ────────────────────────────────────────── -->
+      <div id="sm-shot1" style="display:none">
+        <div class="shot-title key1">1️⃣ LINE DRIVE — State Flow</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box start">🏏 BATTER HITS</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm1-idle" class="flow-box idle">😐 ALL IDLE</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm1-chase" class="flow-box chase">🏃 YELLOW CHASING<br><small>Ball bounces on pitch</small></div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm1-catch" class="flow-box catch">✅ YELLOW CAUGHT IT</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm1-throw" class="flow-box throw">↩️ THROWS BACK TO BLUE</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box score">⭐ SCORE +10 · IDLE</div>
+
+        <div class="design-note">
+          <b>Design choice:</b> Yellow anticipates the bounce and starts moving before ball lands.
+          Blue stays in position — no need to move for a left-side line drive.
         </div>
       </div>
 
-      <div class="flow-arrow">↓</div>
-      <div class="flow-box score">⭐ SCORE +10</div>
-      <div class="flow-arrow">↓</div>
-      <div class="flow-box reset-box">🔄 RESET → IDLE</div>
+      <!-- ── SHOT 2 STATE MACHINE ────────────────────────────────────────── -->
+      <div id="sm-shot2" style="display:none">
+        <div class="shot-title key2">2️⃣ GAP SHOT — State Flow</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box start">🏏 BATTER HITS</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm2-idle" class="flow-box idle">😐 ALL IDLE</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm2-chase" class="flow-box chase2">🏃 YELLOW CHASES<br>🔵 BLUE HOLDS BACKUP</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm2-catch" class="flow-box catch">✅ YELLOW CATCHES<br><small>Blue stops — not needed</small></div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm2-celebrate" class="flow-box celebrate">🎊 ALL RUN IN · CELEBRATE</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box score">⭐ SCORE +10</div>
 
-      <!-- Legend -->
-      <div id="legend">
-        <h3>👥 Fielder Legend</h3>
-        <div class="legend-item">
-          <div class="legend-dot" style="background:#FFD700"></div>
-          <span>LEFT (Yellow) — Line Drive</span>
-        </div>
-        <div class="legend-item">
-          <div class="legend-dot" style="background:#00FFFF"></div>
-          <span>CENTER (Blue) — Gap Shot</span>
-        </div>
-        <div class="legend-item">
-          <div class="legend-dot" style="background:#FF4444"></div>
-          <span>RIGHT (Red) — Right Side</span>
+        <div class="design-note">
+          <b>Design choice:</b> Blue moves to a backup position mid-field (not all the way to ball).
+          When Yellow catches, Blue stops — avoids crowding. All celebrate together.
         </div>
       </div>
 
+      <!-- ── SHOT 3 STATE MACHINE ────────────────────────────────────────── -->
+      <div id="sm-shot3" style="display:none">
+        <div class="shot-title key3">3️⃣ DEFENSIVE BUNT — State Flow</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box start">🏏 BATTER BUNTS</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm3-idle" class="flow-box idle">😐 ALL IDLE</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm3-chase" class="flow-box chase">🏃 YELLOW CHARGES IN<br><small>Low arc, short distance</small></div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm3-catch" class="flow-box catch">✅ YELLOW INTERCEPTS</div>
+        <div class="flow-arrow">↓</div>
+        <div id="sm3-celebrate" class="flow-box celebrate">🎊 ALL CELEBRATE</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-box score">⭐ SCORE +10</div>
+
+        <div class="design-note">
+          <b>Design choice:</b> A bunt doesn't go high or far — short flat arc.
+          Only Yellow needs to move. Blue and Red stay put. No complex coordination needed.
+        </div>
+      </div>
+
+    </div><!-- /#flowchart -->
+  </div><!-- /#mainLayout -->
+
+  <!-- ── AI & Design Explanation ──────────────────────────────────────────── -->
+  <div id="explanationSection">
+    <h2>🧠 Design Choices & AI Tool Usage</h2>
+
+    <div class="explain-grid">
+      <div class="explain-card">
+        <h3>⚙️ Fielding Logic Design</h3>
+        <p><b>Priority-based assignment:</b> Each shot type pre-assigns one primary fielder and clears others from interfering. On a Gap Shot, Blue moves to a backup position — not to the ball — so Yellow has clear ownership. This avoids the "both arrive at once" problem without needing collision detection.</p>
+        <p><b>Anticipation movement:</b> On Shot 1 (Line Drive), Yellow starts running toward the catch spot before the ball lands — simulating how real fielders read the ball's trajectory mid-flight, not after it bounces.</p>
+        <p><b>State gates:</b> Catch logic checks <code>yellow.state === "chasing"</code> before triggering — preventing duplicate catch events if multiple conditions fire in the same frame.</p>
+        <p><b>Reset animation:</b> When switching shots, fielders smoothly walk back to their start positions before the next throw — avoiding a jarring teleport that would break immersion.</p>
+      </div>
+
+      <div class="explain-card">
+        <h3>🎮 Game Feel Decisions</h3>
+        <p><b>Particle burst on catch:</b> A quick particle explosion at catch point gives the player tactile feedback even without sound. Color matches the fielder so it reads clearly in a busy scene.</p>
+        <p><b>Celebrate together:</b> On caught shots, all fielders run to the catcher and bounce. This was taken from Shot 3's working celebration and applied to Shot 2 — it communicates "team success" better than a solo animation.</p>
+        <p><b>Subtitle bar:</b> The bottom text bar narrates what is happening in plain English, removing the need for a tutorial. It also highlights what the state machine is doing so the examiner can follow logic without reading code.</p>
+        <p><b>State labels on fielders:</b> Each fielder wears a live state badge (IDLE / CHASING / CAUGHT ✅ / YAY 🎉). This makes the state machine tangible — you see the theory in motion.</p>
+        <p><b>Bob animation on celebrate:</b> Celebrating fielders bounce at 10× the idle bob frequency — a simple trig trick that costs nothing but reads as joy.</p>
+      </div>
+
+      <div class="explain-card">
+        <h3>🤖 How AI Tools Were Used</h3>
+        <p><b>Architecture planning:</b> Claude (this tool) was used to design the phase-based state machine structure early. The key insight it suggested: keep all game logic in a single <code>phase</code> string rather than per-fielder state flags, so transitions are predictable and debuggable in one place.</p>
+        <p><b>Physics ballistics:</b> The arc formula (<code>vy0 = (dy − 0.5·g·t²) / t</code>) was derived with AI assistance when the initial guess-and-check approach caused balls to overshoot or undershoot. AI identified the correct projectile equation and parameterised it by <em>frames</em> rather than seconds, matching the canvas frame rate.</p>
+        <p><b>Bug: Blue crowding Yellow (Gap Shot):</b> Originally both fielders ran to the exact same coordinate. AI diagnosed that both were assigned <code>targetX = land.x</code> and suggested offsetting Blue by +20px and later converting Blue to a <em>backup position</em> halfway between start and ball, which fixed the crowd without complex avoidance logic.</p>
+        <p><b>Bug: Celebration not triggering on Shot 2:</b> The original Shot 2 path led to <code>returning_blue</code> instead of <code>celebrate</code>. AI spotted the divergent code path and suggested extracting a shared <code>triggerCelebration(catcher, idx)</code> helper used by both Shot 2 and Shot 3, ensuring consistent behaviour.</p>
+        <p><b>State machine highlighting:</b> The live flowchart highlight feature (green glow on active state boxes) was implemented using a <code>STATE_MAP</code> lookup table suggested by AI — mapping <code>"shotType_phase"</code> keys to DOM element IDs, keeping game logic and UI sync in one clean object rather than scattered if-statements.</p>
+      </div>
     </div>
   </div>
 
